@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PlanType {
+  FREE
+  PRO
+  BUSINESS
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  PAUSED
+  EXPIRED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+/// Mirrors a Supabase auth.users row. id must equal the Supabase auth user id.
+model User {
+  id            String   @id @db.Uuid
+  email         String   @unique
+  fullName      String?  @map("full_name")
+  avatarUrl     String?  @map("avatar_url")
+  isAdmin       Boolean  @default(false) @map("is_admin")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  chats         Chat[]
+  subscription  Subscription?
+  usageRecords  Usage[]
+  files         UploadedFile[]
+
+  @@map("users")
+}
+
+model Chat {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  title     String    @default("Yeni Sohbet")
+  pinned    Boolean   @default(false)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  Message[]
+
+  @@index([userId])
+  @@map("chats")
+}
+
+model Message {
+  id         String      @id @default(uuid()) @db.Uuid
+  chatId     String      @map("chat_id") @db.Uuid
+  role       MessageRole
+  content    String      @db.Text
+  model      String?
+  tokenCount Int?        @map("token_count")
+  editedAt   DateTime?   @map("edited_at")
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  chat       Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  attachments UploadedFile[]
+
+  @@index([chatId])
+  @@map("messages")
+}
+
+model Subscription {
+  id                   String              @id @default(uuid()) @db.Uuid
+  userId               String              @unique @map("user_id") @db.Uuid
+  plan                 PlanType            @default(FREE)
+  status               SubscriptionStatus  @default(ACTIVE)
+  paddleSubscriptionId String?             @unique @map("paddle_subscription_id")
+  paddleCustomerId     String?             @map("paddle_customer_id")
+  paddlePriceId        String?             @map("paddle_price_id")
+  currentPeriodStart   DateTime?           @map("current_period_start")
+  currentPeriodEnd     DateTime?           @map("current_period_end")
+  cancelAtPeriodEnd    Boolean             @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+/// Daily aggregated usage per user, used for free-tier and plan limit enforcement.
+model Usage {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  date         DateTime @db.Date
+  messageCount Int      @default(0) @map("message_count")
+  tokenCount   Int      @default(0) @map("token_count")
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId])
+  @@map("usage")
+}
+
+/// Infrastructure for file uploads, not yet exposed in the product UI.
+model UploadedFile {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  messageId  String?  @map("message_id") @db.Uuid
+  fileName   String   @map("file_name")
+  fileType   String   @map("file_type")
+  fileSize   Int      @map("file_size")
+  storagePath String  @map("storage_path")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message    Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("uploaded_files")
+}
